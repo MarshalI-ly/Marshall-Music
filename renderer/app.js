@@ -8,7 +8,15 @@ const THEMES = {
   mint: ['#34d399', '#22d3ee'],
   mono: ['#e5e7eb', '#94a3b8'],
 };
-const GENRES = ['Trending music', 'Lo-fi beats', 'Hip hop', 'Pop hits', 'Rock classics', 'Chill vibes', 'EDM', 'Anime OST', 'Gaming music', 'Jazz'];
+const GENRES = [
+  ['Your mix', null], ['Europop', 'europop hits'], ['Eurodance 90s', 'eurodance 90s hits'], ['Nightcore', 'nightcore europop'],
+  ['Speed up', 'speed up songs'], ['Italo dance', 'italo dance hits'], ['Hands up', 'hands up dance'], ['Vengaboys', 'vengaboys'],
+  ['Latin dance', 'latin dance pop hits'],
+];
+const MIX = ['europop hits', 'eurodance 90s hits', 'nightcore europop', 'vengaboys', 'gigi d agostino l amour toujours', 'marina primadonna nightcore', 'paradisio bailando', 'speed up europop'];
+const bad = new Set(); // videos that refused to play (embedding disabled)
+let favs = [];
+const isFav = (id) => favs.some((f) => f.id === id);
 
 let S = {};
 let results = [], queue = [], idx = -1;
@@ -62,7 +70,7 @@ $$('.nav').forEach((n) => (n.onclick = () => showView(n.dataset.view)));
 // ---------- search ----------
 function card(t, i) {
   const playingNow = cur() && cur().id === t.id ? ' playing' : '';
-  return `<div class="card${playingNow}" data-i="${i}"><div class="th"><img loading="lazy" src="${t.thumb}" alt=""><span class="dur">${esc(t.duration)}</span><button class="add" data-add="${i}" title="Add to queue">+</button></div><div class="ct">${esc(t.title)}</div><div class="ca">${esc(t.artist)}</div></div>`;
+  return `<div class="card${playingNow}" data-i="${i}"><div class="th"><img loading="lazy" src="${t.thumb}" alt=""><span class="dur">${esc(t.duration)}</span><button class="add" data-add="${i}" title="Add to queue">+</button><button class="fav${isFav(t.id) ? ' on' : ''}" data-fav="${i}" title="Favorite">${isFav(t.id) ? '♥' : '♡'}</button></div><div class="ct">${esc(t.title)}</div><div class="ca">${esc(t.artist)}</div></div>`;
 }
 function renderResults() {
   $('#results').innerHTML = results.length ? results.map(card).join('') : '<div class="empty">No results.</div>';
@@ -73,12 +81,48 @@ async function doSearch(q, title) {
   $('#results').innerHTML = '<div class="empty">Searching…</div>';
   const r = await api.search(q);
   if (r && r.error) { $('#results').innerHTML = `<div class="empty">Search failed: ${esc(r.error)}</div>`; return; }
-  results = r; renderResults();
+  results = r.filter((t) => !bad.has(t.id)); renderResults();
 }
 $('#searchForm').onsubmit = (e) => { e.preventDefault(); const q = $('#q').value.trim(); if (q) doSearch(q); };
-$('#genres').innerHTML = GENRES.map((g) => `<button class="chip" data-g="${g}">${g}</button>`).join('');
-$('#genres').onclick = (e) => { const g = e.target.dataset.g; if (g) doSearch(g + ' music', g); };
+$('#genres').innerHTML = GENRES.map((g, i) => `<button class="chip" data-g="${i}">${g[0]}</button>`).join('');
+$('#genres').onclick = (e) => { const b = e.target.closest('[data-g]'); if (!b) return; const g = GENRES[+b.dataset.g]; g[1] ? doSearch(g[1], g[0]) : loadMix(); };
+
+async function loadMix() {
+  showView('search');
+  $('#resultsTitle').textContent = 'Your mix';
+  $('#results').innerHTML = '<div class="empty">Loading your mix…</div>';
+  const lists = await Promise.all(MIX.map((q) => api.search(q).catch(() => [])));
+  const ok = lists.filter((l) => Array.isArray(l));
+  if (!ok.some((l) => l.length)) {
+    const e = lists.find((l) => l && l.error);
+    $('#results').innerHTML = `<div class="empty">Couldn't load songs${e ? ': ' + esc(e.error) : ''}. Check your internet and try a chip above.</div>`; return;
+  }
+  const seen = new Set(), mix = [];
+  for (let i = 0; i < 8; i++) for (const l of ok) { const t = l[i]; if (t && !seen.has(t.id) && !bad.has(t.id)) { seen.add(t.id); mix.push(t); } }
+  results = mix.slice(0, 40); renderResults();
+}
+
+// ---------- favorites ----------
+function saveFavs() { api.setFavs(favs); }
+function toggleFav(t) {
+  if (!t) return;
+  if (isFav(t.id)) favs = favs.filter((f) => f.id !== t.id);
+  else favs.unshift({ id: t.id, title: t.title, artist: t.artist, duration: t.duration, thumb: t.thumb });
+  saveFavs(); renderResults(); paintBarFav(); renderYourRow();
+}
+function paintBarFav() { const t = cur(), b = $('#barFav'); const on = !!t && isFav(t.id); b.classList.toggle('on', on); b.textContent = on ? '♥' : '♡'; }
+$('#barFav').onclick = () => toggleFav(cur());
+function showFavs() {
+  showView('search');
+  $('#resultsTitle').textContent = 'Favorites';
+  results = favs.slice();
+  if (!results.length) { $('#results').innerHTML = '<div class="empty">No favorites yet. Tap the heart on a song.</div>'; return; }
+  renderResults();
+}
+api.getFavs().then((f) => { favs = f || []; renderResults(); paintBarFav(); renderYourRow(); });
 $('#results').onclick = (e) => {
+  const fv = e.target.closest('[data-fav]');
+  if (fv) { toggleFav(results[+fv.dataset.fav]); e.stopPropagation(); return; }
   const add = e.target.closest('[data-add]');
   if (add) { const t = results[+add.dataset.add]; queue.push(t); renderQueue(); toast('Added to queue'); e.stopPropagation(); return; }
   const c = e.target.closest('.card'); if (!c) return;
@@ -108,7 +152,7 @@ window.onYouTubeIframeAPIReady = () => {
         else if (e.data === 2) setPlaying(false);
         else if (e.data === 0) { setPlaying(false); onEnded(); }
       },
-      onError: () => { toast("This video can't be played in apps - skipping"); next(true); },
+      onError: () => { const t = cur(); if (t) { bad.add(t.id); results = results.filter((r) => r.id !== t.id); renderResults(); } toast("This one can't be played in apps - skipping"); next(true); },
     },
   });
 };
@@ -125,7 +169,7 @@ function play(i) {
   $('#bigArt').src = t.thumb; $('#miniArt').src = t.thumb;
   document.title = t.title + ' - Marshall Music';
   curTime = 0; dur = 0;
-  renderQueue(); renderResults();
+  renderQueue(); renderResults(); paintBarFav();
   pushState();
 }
 function setPlaying(p) {
@@ -140,10 +184,28 @@ function toggle() {
   if (!ready) return;
   playing ? player.pauseVideo() : player.playVideo();
 }
+let extending = false;
+async function extendQueue() {
+  const t = cur(); if (!t || extending) return false;
+  extending = true;
+  try {
+    const base = t.title.replace(/[\(\[\{][^\)\]\}]*[\)\]\}]/g, ' ').replace(/\s+/g, ' ').trim();
+    const nc = /nightcore|speed|sped/i.test(t.title) ? ' nightcore' : '';
+    const have = new Set(queue.map((q) => q.id));
+    const mins = (d) => { const p = String(d || '0:0').split(':').map(Number); return p.length >= 3 ? 999 : (p[0] || 0); };
+    for (const q of [(base + nc).slice(0, 70), 'europop hits', 'eurodance 90s hits']) {
+      const r = await api.search(q);
+      const fresh = (Array.isArray(r) ? r : []).filter((x) => !have.has(x.id) && !bad.has(x.id) && mins(x.duration) <= 8).slice(0, 12);
+      if (fresh.length) { queue.push(...fresh); renderQueue(); return true; }
+    }
+    return false;
+  } catch { return false; } finally { extending = false; }
+}
 function next(auto) {
   if (!queue.length) return;
   if (shuffle && queue.length > 1) { let j; do { j = Math.floor(Math.random() * queue.length); } while (j === idx); return play(j); }
   if (idx + 1 < queue.length) return play(idx + 1);
+  if (auto && repeat === 'off' && S.autoplay !== false) { extendQueue().then((ok) => { if (ok) play(idx + 1); }); return; }
   if (repeat === 'all' || !auto) return play(0);
 }
 function prev() {
@@ -153,7 +215,6 @@ function prev() {
 }
 function onEnded() {
   if (repeat === 'one') { play(idx); return; }
-  if (idx + 1 >= queue.length && repeat === 'off' && !shuffle) return;
   next(true);
 }
 
@@ -258,9 +319,8 @@ renderQueue();
 let signedIn = false;
 const YOUR = [['home', 'For you'], ['liked', 'Liked videos'], ['subs', 'Subscriptions']];
 function renderYourRow() {
-  $('#yourRow').innerHTML = signedIn
-    ? YOUR.map(([k, l]) => `<button class="chip" data-feed="${k}" data-l="${l}">${l}</button>`).join('')
-    : '<button class="chip" data-login="1">Sign in with YouTube to see your own videos</button>';
+  $('#yourRow').innerHTML = `<button class="chip" data-favs="1">♥ Favorites${favs.length ? ' (' + favs.length + ')' : ''}</button>` +
+    (signedIn ? YOUR.map(([k, l]) => `<button class="chip" data-feed="${k}" data-l="${l}">${l}</button>`).join('') : '');
 }
 function applyAuth(a) {
   signedIn = !!a.signedIn;
@@ -279,7 +339,7 @@ async function loadFeed(kind, label) {
 }
 $('#yourRow').onclick = (e) => {
   const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.login) return startSignIn();
+  if (b.dataset.favs) return showFavs();
   loadFeed(b.dataset.feed, b.dataset.l);
 };
 $('#acctBtn').onclick = () => (signedIn ? api.logout() : startSignIn());
@@ -308,9 +368,9 @@ api.onAuthFlow((ev) => {
 });
 api.onAuth((a) => {
   applyAuth(a);
-  if (a.signedIn) loadFeed('home', 'For you'); else doSearch('top music hits this week', 'Trending');
+  if (a.signedIn) loadFeed('home', 'For you'); else loadMix();
 });
 api.getAuth().then((a) => {
   applyAuth(a);
-  if (a.signedIn) loadFeed('home', 'For you'); else doSearch('top music hits this week', 'Trending');
+  if (a.signedIn) loadFeed('home', 'For you'); else loadMix();
 });

@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld('api', {
   cancelLogin: () => ipcRenderer.send('auth:cancel'),
   openVerify: (url) => ipcRenderer.send('auth:open', url),
   onAuthFlow: (cb) => ipcRenderer.on('authflow', (_e, ev) => cb(ev)),
+  getFavs: () => ipcRenderer.invoke('favs:get'),
+  setFavs: (l) => ipcRenderer.send('favs:set', l),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   setSetting: (k, v) => ipcRenderer.send('settings:set', k, v),
   onSettings: (cb) => ipcRenderer.on('settings', (_e, s) => cb(s)),

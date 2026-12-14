@@ -30,6 +30,7 @@ const DEFAULTS = {
   volume: 80,
   background: true, // keep running in the tray when the window is closed
   startup: false, // start with Windows
+  autoplay: true, // keep playing similar songs when the queue ends
 };
 let settings = { ...DEFAULTS };
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
@@ -39,6 +40,11 @@ function loadSettings() {
 function saveSettings() {
   try { fs.writeFileSync(settingsFile(), JSON.stringify(settings)); } catch {}
 }
+
+// ---------- favorites (saved on this PC) ----------
+const favFile = () => path.join(app.getPath('userData'), 'favorites.json');
+const loadFavs = () => { try { const j = JSON.parse(fs.readFileSync(favFile(), 'utf8')); return Array.isArray(j) ? j : []; } catch { return []; } };
+const saveFavs = (list) => { try { fs.writeFileSync(favFile(), JSON.stringify(list)); } catch {} };
 
 // ---------- tiny local server (YouTube embeds need a real http origin) ----------
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml' };
@@ -62,27 +68,83 @@ function startServer() {
 
 // ---------- YouTube search ----------
 const YT_RE = /(?:youtu\.be\/|v=|\/shorts\/|\/embed\/)([\w-]{11})/;
+const thumbOf = (id) => `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
 const mapVideo = (v) => ({
   id: v.id,
   title: v.title || 'Untitled',
   artist: (v.channel && v.channel.name) || '',
   duration: v.durationFormatted || '',
-  thumb: `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`,
+  thumb: thumbOf(v.id),
 });
+
+// our own parser: reads YouTube's search page directly (youtube-sr breaks when the layout changes)
+function parseDuration(t) {
+  if (!t || !/^\d+(:\d+)+$/.test(t)) return { text: '', sec: 0 };
+  const p = t.split(':').map(Number);
+  return { text: t, sec: p.reduce((a, n) => a * 60 + n, 0) };
+}
+function extractResults(data) {
+  const out = [], seen = new Set();
+  const walk = (o) => {
+    if (!o || typeof o !== 'object') return;
+    if (Array.isArray(o)) { for (const x of o) walk(x); return; }
+    const vr = o.videoRenderer;
+    if (vr && vr.videoId && !seen.has(vr.videoId)) {
+      seen.add(vr.videoId);
+      const d = parseDuration(vr.lengthText && (vr.lengthText.simpleText || ''));
+      const runs = (vr.title && vr.title.runs) || [];
+      const title = runs.map((r) => r.text).join('') || (vr.title && vr.title.simpleText) || '';
+      const ch = (vr.ownerText && vr.ownerText.runs && vr.ownerText.runs[0] && vr.ownerText.runs[0].text) || (vr.longBylineText && vr.longBylineText.runs && vr.longBylineText.runs[0] && vr.longBylineText.runs[0].text) || '';
+      // skip live streams / shorts with no length
+      if (d.sec > 0 && d.sec < 3 * 3600) out.push({ id: vr.videoId, title, artist: ch, duration: d.text, thumb: thumbOf(vr.videoId) });
+    }
+    for (const k of Object.keys(o)) { if (k !== 'videoRenderer') walk(o[k]); else walk(o[k].lockupViewModel); }
+  };
+  walk(data);
+  return out;
+}
+async function scrapeSearch(q) {
+  const res = await Promise.race([
+    fetch('https://www.youtube.com/results?hl=en&gl=US&search_query=' + encodeURIComponent(q) + '&sp=EgIQAQ%253D%253D', {
+      headers: { 'User-Agent': UA, 'Accept-Language': 'en-US,en;q=0.9', Cookie: 'CONSENT=YES+1; SOCS=CAI' },
+    }),
+    timeout(15000),
+  ]);
+  const html = await res.text();
+  const m = html.match(/var ytInitialData\s*=\s*(\{.*?\});\s*<\/script>/s) || html.match(/ytInitialData"\]\s*=\s*(\{.*?\});\s*(?:\n|<\/script>)/s);
+  if (!m) throw new Error('YouTube page not readable');
+  return extractResults(JSON.parse(m[1]));
+}
+const timeout = (ms) => new Promise((_, rej) => setTimeout(() => rej(new Error('Timed out')), ms));
+
+async function videoFromLink(id) {
+  try {
+    const v = await YouTube.getVideo('https://www.youtube.com/watch?v=' + id);
+    return mapVideo(v);
+  } catch {
+    const r = await fetch('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + id));
+    const j = await r.json();
+    return { id, title: j.title || 'Untitled', artist: j.author_name || '', duration: '', thumb: thumbOf(id) };
+  }
+}
 async function search(q) {
   q = String(q || '').trim();
   if (!q) return [];
-  try {
-    const m = q.match(YT_RE);
-    if (m) {
-      const v = await YouTube.getVideo('https://www.youtube.com/watch?v=' + m[1]);
-      return [mapVideo(v)];
-    }
-    const r = await YouTube.search(q, { limit: 24, type: 'video' });
-    return r.filter((v) => v.id && v.duration > 0).map(mapVideo);
-  } catch (e) {
-    return { error: String((e && e.message) || e) };
+  const m = q.match(YT_RE);
+  if (m) {
+    try { return [await videoFromLink(m[1])]; } catch (e) { return { error: String((e && e.message) || e) }; }
   }
+  let err = '';
+  try {
+    const r = await scrapeSearch(q);
+    if (r.length) return r.slice(0, 30);
+  } catch (e) { err = String((e && e.message) || e); }
+  try {
+    const r = await YouTube.search(q, { limit: 24, type: 'video' });
+    const list = r.filter((v) => v.id && v.duration > 0).map(mapVideo);
+    if (list.length) return list;
+  } catch (e) { err = err || String((e && e.message) || e); }
+  return err ? { error: err } : [];
 }
 
 // ---------- YouTube account (Google device-code sign-in + YouTube API feeds, see youtube-auth.js) ----------
@@ -225,6 +287,8 @@ ipcMain.on('auth:login', () => {
 ipcMain.on('auth:cancel', () => gauth.cancelLogin());
 ipcMain.on('auth:open', (_e, url) => gauth.openVerify(url));
 ipcMain.on('auth:logout', () => { gauth.logout(); broadcast('auth', { signedIn: false }); });
+ipcMain.handle('favs:get', () => loadFavs());
+ipcMain.on('favs:set', (_e, list) => { if (Array.isArray(list)) saveFavs(list.slice(0, 2000)); });
 ipcMain.handle('settings:get', () => settings);
 ipcMain.on('settings:set', (_e, k, v) => {
   if (!(k in DEFAULTS)) return;

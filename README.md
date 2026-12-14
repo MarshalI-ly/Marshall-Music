@@ -16,6 +16,8 @@ Upload the changed files to this repo (Add file > Upload files). GitHub rebuilds
 5. Paste the Client ID and Client secret into `google-config.js`, upload it to GitHub.
 
 ## Using it
+- The start page is "Your mix" (europop, eurodance, nightcore...). Chips below switch genres. Heart a song to save it to Favorites (stored on your PC).
+- When the queue ends, the app keeps playing similar songs (turn off in Customize > Player).
 - Search any song/artist in the top bar, or paste a YouTube link.
 - Click a song to play it; results become your queue. `+` on a card adds it to the queue.
 - Customize > YouTube account > Sign in. The app shows a code, opens google.com/device in your normal browser, you type the code and approve, and the app signs itself in. Then Discover shows For you (a mix), Liked videos and Subscriptions.
