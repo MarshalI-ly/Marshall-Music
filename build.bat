@@ -1,5 +1,5 @@
 @echo off
-title Build Silk Music
+title Build Marshall Music
 cd /d "%~dp0"
 where node >nul 2>nul || (echo Node.js is not installed. Get it from https://nodejs.org ^(LTS^) and run this again. & pause & exit /b 1)
 echo Installing packages...
@@ -8,6 +8,6 @@ echo Building the .exe ^(this takes a minute or two^)...
 call npm run dist || (echo Build failed & pause & exit /b 1)
 echo.
 echo Done! Installer is in the "dist" folder:
-echo   SilkMusic-Setup.exe     (installer)
+echo   MarshallMusic-Setup.exe     (installer)
 explorer dist
 pause

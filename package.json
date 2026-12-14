@@ -1,9 +1,9 @@
 {
-  "name": "silk-music",
+  "name": "marshall-music",
   "version": "1.0.0",
-  "description": "Silk Music - YouTube music player with a taskbar CD widget",
+  "description": "Marshall Music - YouTube music player with a taskbar CD widget",
   "main": "main.js",
-  "author": "you",
+  "author": "Marshall",
   "scripts": {
     "start": "electron .",
     "dist": "electron-builder --win",
@@ -18,21 +18,23 @@
     "electron-builder": "^25.1.8"
   },
   "build": {
-    "appId": "com.silk.music",
-    "productName": "Silk Music",
+    "appId": "com.marshall.music",
+    "productName": "Marshall Music",
     "directories": { "output": "dist" },
-    "files": ["main.js", "preload.js", "renderer/**", "package.json"],
+    "files": ["main.js", "preload.js", "renderer/**", "assets/**", "package.json"],
     "win": {
       "target": ["nsis"],
-      "signAndEditExecutable": false
+      "icon": "build/icon.ico"
     },
     "nsis": {
       "oneClick": true,
       "perMachine": false,
-      "artifactName": "SilkMusic-Setup.exe"
+      "artifactName": "MarshallMusic-Setup.exe",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico"
     },
     "publish": [
-      { "provider": "github", "owner": "YOUR_GITHUB_USERNAME", "repo": "silk-music", "releaseType": "release" }
+      { "provider": "github", "owner": "YOUR_GITHUB_USERNAME", "repo": "Marshall-Music", "releaseType": "release" }
     ]
   }
 }

@@ -123,7 +123,7 @@ function play(i) {
   $('#barTitle').textContent = t.title;
   $('#barArtist').textContent = t.artist;
   $('#bigArt').src = t.thumb; $('#miniArt').src = t.thumb;
-  document.title = t.title + ' - Silk Music';
+  document.title = t.title + ' - Marshall Music';
   curTime = 0; dur = 0;
   renderQueue(); renderResults();
   pushState();
@@ -232,7 +232,7 @@ function applyUpdate(u) {
   upd = u;
   const v = u.version ? 'v' + u.version : '';
   const txt = {
-    idle: `Silk Music ${v}`,
+    idle: `Marshall Music ${v}`,
     dev: `Dev mode ${v} (updates work in the installed app)`,
     checking: `Checking for updates… ${v}`,
     uptodate: `You're on the latest version ${v}`,
@@ -252,5 +252,42 @@ api.onUpdate(applyUpdate);
 bindSettings();
 api.getSettings().then((s) => { applySettings(s); });
 api.onSettings(applySettings);
-doSearch('top music hits this week', 'Trending');
 renderQueue();
+
+// ---------- YouTube account ----------
+let signedIn = false;
+const YOUR = [['home', 'For you'], ['liked', 'Liked videos'], ['history', 'History'], ['subs', 'Subscriptions']];
+function renderYourRow() {
+  $('#yourRow').innerHTML = signedIn
+    ? YOUR.map(([k, l]) => `<button class="chip" data-feed="${k}" data-l="${l}">${l}</button>`).join('')
+    : '<button class="chip" data-login="1">Sign in with YouTube to see your own videos</button>';
+}
+function applyAuth(a) {
+  signedIn = !!a.signedIn;
+  $('#acctText').textContent = signedIn ? 'Signed in to YouTube' : 'Not signed in';
+  $('#acctBtn').textContent = signedIn ? 'Sign out' : 'Sign in';
+  renderYourRow();
+}
+async function loadFeed(kind, label) {
+  showView('search');
+  $('#resultsTitle').textContent = label;
+  $('#results').innerHTML = `<div class="empty">Loading ${esc(label)}…</div>`;
+  const r = await api.feed(kind);
+  if (r && r.error) { $('#results').innerHTML = `<div class="empty">Couldn't load ${esc(label)}: ${esc(r.error)}</div>`; return; }
+  if (!r.length) { $('#results').innerHTML = '<div class="empty">Nothing found here yet.</div>'; return; }
+  results = r; renderResults();
+}
+$('#yourRow').onclick = (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.login) return api.login();
+  loadFeed(b.dataset.feed, b.dataset.l);
+};
+$('#acctBtn').onclick = () => (signedIn ? api.logout() : api.login());
+api.onAuth((a) => {
+  applyAuth(a);
+  if (a.signedIn) loadFeed('home', 'For you'); else doSearch('top music hits this week', 'Trending');
+});
+api.getAuth().then((a) => {
+  applyAuth(a);
+  if (a.signedIn) loadFeed('home', 'For you'); else doSearch('top music hits this week', 'Trending');
+});

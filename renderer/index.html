@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Silk Music</title>
+<title>Marshall Music</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <link rel="stylesheet" href="style.css">
@@ -11,7 +11,7 @@
 <div class="bg"><i class="orb o1"></i><i class="orb o2"></i><i class="orb o3"></i></div>
 
 <header class="titlebar">
-  <div class="brand"><span class="logo"></span>Silk Music</div>
+  <div class="brand"><span class="logo"></span>Marshall Music</div>
   <form id="searchForm" autocomplete="off">
     <input id="q" type="text" placeholder="Search songs, artists… or paste a YouTube link">
   </form>
@@ -27,6 +27,7 @@
 
   <div class="views">
     <section id="view-search" class="view active">
+      <div class="chips" id="yourRow"></div>
       <div class="chips" id="genres"></div>
       <h2 id="resultsTitle">Trending</h2>
       <div class="grid" id="results"></div>
@@ -72,6 +73,15 @@
           <select data-set="widgetMode"><option value="taskbar">On the taskbar (left corner)</option><option value="above">Just above the taskbar</option></select>
         </div>
         <div class="row"><label>Sound bars</label><input type="checkbox" data-set="widgetBars"></div>
+      </div>
+      <div class="panel">
+        <h3>YouTube account</h3>
+        <div class="row"><label id="acctText">Not signed in</label><button class="chip" id="acctBtn">Sign in</button></div>
+      </div>
+      <div class="panel">
+        <h3>App</h3>
+        <div class="row"><label>Keep running in background when closed</label><input type="checkbox" data-set="background"></div>
+        <div class="row"><label>Start with Windows</label><input type="checkbox" data-set="startup"></div>
       </div>
       <div class="panel">
         <h3>Updates</h3>
