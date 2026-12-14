@@ -256,7 +256,7 @@ renderQueue();
 
 // ---------- YouTube account ----------
 let signedIn = false;
-const YOUR = [['home', 'For you'], ['liked', 'Liked videos'], ['history', 'History'], ['subs', 'Subscriptions']];
+const YOUR = [['home', 'For you'], ['liked', 'Liked videos'], ['subs', 'Subscriptions']];
 function renderYourRow() {
   $('#yourRow').innerHTML = signedIn
     ? YOUR.map(([k, l]) => `<button class="chip" data-feed="${k}" data-l="${l}">${l}</button>`).join('')
@@ -279,10 +279,33 @@ async function loadFeed(kind, label) {
 }
 $('#yourRow').onclick = (e) => {
   const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.login) return api.login();
+  if (b.dataset.login) return startSignIn();
   loadFeed(b.dataset.feed, b.dataset.l);
 };
-$('#acctBtn').onclick = () => (signedIn ? api.logout() : api.login());
+$('#acctBtn').onclick = () => (signedIn ? api.logout() : startSignIn());
+let authUrl = 'https://www.google.com/device';
+function startSignIn() {
+  $('#authCode').textContent = '----';
+  $('#authMsg').textContent = 'Getting your code…';
+  $('#authModal').hidden = false;
+  api.login();
+}
+$('#authOpen').onclick = () => api.openVerify(authUrl);
+$('#authCopy').onclick = () => { navigator.clipboard.writeText($('#authCode').textContent).catch(() => {}); toast('Code copied'); };
+$('#authCancel').onclick = () => { api.cancelLogin(); $('#authModal').hidden = true; };
+api.onAuthFlow((ev) => {
+  if (ev.state === 'code') {
+    authUrl = ev.url;
+    $('#authCode').textContent = ev.code;
+    $('#authMsg').textContent = 'Click the button, type this code on the Google page, and approve.';
+    api.openVerify(ev.url);
+  } else if (ev.state === 'done' || ev.state === 'cancelled') {
+    $('#authModal').hidden = true;
+  } else if (ev.state === 'error') {
+    $('#authCode').textContent = '!';
+    $('#authMsg').textContent = ev.message;
+  }
+});
 api.onAuth((a) => {
   applyAuth(a);
   if (a.signedIn) loadFeed('home', 'For you'); else doSearch('top music hits this week', 'Trending');

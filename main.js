@@ -3,6 +3,7 @@ const path = require('path');
 const fs = require('fs');
 const http = require('http');
 const { YouTube } = require('youtube-sr');
+const gauth = require('./youtube-auth');
 
 app.setAppUserModelId('com.marshall.music');
 // keep the widget and the player alive/animating when other apps are in front
@@ -84,79 +85,8 @@ async function search(q) {
   }
 }
 
-// ---------- YouTube account (sign in + your own feeds) ----------
+// ---------- YouTube account (Google device-code sign-in + YouTube API feeds, see youtube-auth.js) ----------
 const ytSession = () => session.fromPartition(PARTITION);
-const timeout = (ms) => new Promise((_, rej) => setTimeout(() => rej(new Error('Timed out')), ms));
-async function isSignedIn() {
-  try { return (await ytSession().cookies.get({ name: 'SAPISID' })).length > 0; } catch { return false; }
-}
-const LOGIN_URL = 'https://accounts.google.com/ServiceLogin?service=youtube&uilel=3&passive=true&continue=' +
-  encodeURIComponent('https://www.youtube.com/signin?action_handle_signin=true&next=%2F');
-let loginWin = null;
-function openLogin() {
-  if (loginWin) { loginWin.focus(); return; }
-  loginWin = new BrowserWindow({
-    width: 520, height: 740, parent: main || undefined, title: 'Sign in to YouTube', icon: ICON, autoHideMenuBar: true,
-    webPreferences: { partition: PARTITION },
-  });
-  loginWin.setMenuBarVisibility(false);
-  const check = async () => {
-    if (!loginWin || loginWin.isDestroyed()) return;
-    if (/^https:\/\/www\.youtube\.com/.test(loginWin.webContents.getURL()) && (await isSignedIn())) loginWin.close();
-  };
-  loginWin.webContents.on('did-navigate', check);
-  loginWin.webContents.on('did-navigate-in-page', check);
-  loginWin.on('closed', async () => { loginWin = null; broadcast('auth', { signedIn: await isSignedIn() }); });
-  loginWin.loadURL(LOGIN_URL).catch(() => {});
-}
-
-const FEEDS = {
-  home: 'https://www.youtube.com/',
-  liked: 'https://www.youtube.com/playlist?list=LL',
-  history: 'https://www.youtube.com/feed/history',
-  subs: 'https://www.youtube.com/feed/subscriptions',
-};
-// runs inside the YouTube page
-async function scrapeVideos() {
-  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  const txt = (el) => (el ? (el.textContent || '').replace(/\s+/g, ' ').trim() : '');
-  const grab = () => {
-    const out = new Map();
-    for (const a of document.querySelectorAll('a[href*="/watch?v="]')) {
-      const m = (a.getAttribute('href') || '').match(/[?&]v=([\w-]{11})/);
-      if (!m) continue;
-      const id = m[1];
-      const root = a.closest('ytd-rich-item-renderer,ytd-video-renderer,ytd-grid-video-renderer,ytd-playlist-video-renderer,ytd-compact-video-renderer,yt-lockup-view-model') || a.parentElement || a;
-      const title = txt(root.querySelector('#video-title')) || txt(root.querySelector('h3')) || (a.getAttribute('title') || '').trim() || txt(a);
-      if (!title || title.length < 2) continue;
-      const prev = out.get(id);
-      if (prev && prev.title.length >= title.length) continue;
-      const artist = txt(root.querySelector('ytd-channel-name a,#channel-name a,#channel-name'));
-      const dur = txt(root.querySelector('ytd-thumbnail-overlay-time-status-renderer span,.yt-badge-shape__text'));
-      out.set(id, { id, title, artist, duration: /^\d+(:\d+)+$/.test(dur) ? dur : '' });
-    }
-    return [...out.values()];
-  };
-  for (let i = 0; i < 20; i++) { if (grab().length >= 8) break; await wait(500); }
-  window.scrollBy(0, 2000);
-  await wait(1200);
-  return grab().slice(0, 48);
-}
-async function getFeed(kind) {
-  const url = FEEDS[kind];
-  if (!url) return [];
-  if (!(await isSignedIn())) return { error: 'Sign in with YouTube first' };
-  const w = new BrowserWindow({ show: false, width: 1280, height: 900, webPreferences: { partition: PARTITION, backgroundThrottling: false } });
-  try {
-    try { await Promise.race([w.loadURL(url), timeout(20000)]); } catch (e) { if (/Timed out/.test(e.message)) throw e; }
-    const list = await Promise.race([w.webContents.executeJavaScript('(' + scrapeVideos.toString() + ')()'), timeout(25000)]);
-    return list.map((v) => ({ ...v, thumb: `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg` }));
-  } catch (e) {
-    return { error: String((e && e.message) || e) };
-  } finally {
-    if (!w.isDestroyed()) w.destroy();
-  }
-}
 
 // ---------- windows ----------
 let main = null, widget = null, tray = null, port = 0, lastState = null, keepOnTop = null, quitting = false;
@@ -284,13 +214,17 @@ ipcMain.handle('update:get', () => updateInfo);
 ipcMain.on('update:check', () => checkUpdates());
 ipcMain.on('update:install', () => { quitting = true; autoUpdater.quitAndInstall(true, true); });
 ipcMain.handle('yt:search', (_e, q) => search(q));
-ipcMain.handle('yt:feed', (_e, kind) => getFeed(kind));
-ipcMain.handle('auth:get', async () => ({ signedIn: await isSignedIn() }));
-ipcMain.on('auth:login', () => openLogin());
-ipcMain.on('auth:logout', async () => {
-  try { await ytSession().clearStorageData(); } catch {}
-  broadcast('auth', { signedIn: false });
+ipcMain.handle('yt:feed', (_e, kind) => gauth.getFeed(kind));
+ipcMain.handle('auth:get', async () => ({ signedIn: gauth.isSignedIn() }));
+ipcMain.on('auth:login', () => {
+  gauth.startLogin(async (ev) => {
+    if (ev.state === 'done') broadcast('auth', { signedIn: true });
+    broadcast('authflow', ev);
+  });
 });
+ipcMain.on('auth:cancel', () => gauth.cancelLogin());
+ipcMain.on('auth:open', (_e, url) => gauth.openVerify(url));
+ipcMain.on('auth:logout', () => { gauth.logout(); broadcast('auth', { signedIn: false }); });
 ipcMain.handle('settings:get', () => settings);
 ipcMain.on('settings:set', (_e, k, v) => {
   if (!(k in DEFAULTS)) return;
@@ -319,6 +253,7 @@ else {
   app.on('before-quit', () => { quitting = true; });
   app.whenReady().then(async () => {
     loadSettings();
+    gauth.loadToken();
     ytSession().setUserAgent(UA);
     port = await startServer();
     createMain();

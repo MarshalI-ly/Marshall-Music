@@ -21,7 +21,7 @@
     "appId": "com.marshall.music",
     "productName": "Marshall Music",
     "directories": { "output": "dist" },
-    "files": ["main.js", "preload.js", "renderer/**", "assets/**", "package.json"],
+    "files": ["main.js", "preload.js", "youtube-auth.js", "google-config.js", "renderer/**", "assets/**", "package.json"],
     "win": {
       "target": ["nsis"],
       "icon": "build/icon.ico"
